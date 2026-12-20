@@ -222,3 +222,117 @@ cs_key_months <- bind_rows(
 
 cs_key_months
 
+#Part 2
+
+sample_sizes <- c(10, 30, 100)
+n_reps       <- 2000
+true_mean    <- 4
+rate_param   <- 1 / true_mean
+
+# Simulate exponential samples and construct 95% t-confidence intervals
+sim_exp_ci <- function(n, reps = n_reps, rate = rate_param, mu = true_mean) {
+  t_crit <- qt(0.95, df = n - 1)
+  
+  map_dfr(seq_len(reps), function(r) {
+    y      <- rexp(n, rate = rate)
+    m      <- mean(y)
+    se     <- sd(y) / sqrt(n)
+    ci_low <- m - t_crit * se
+    ci_hi  <- m + t_crit * se
+    
+    tibble(
+      n        = n,
+      rep      = r,
+      mean_y   = m,
+      se_y     = se,
+      ci_low   = ci_low,
+      ci_high  = ci_hi,
+      ci_width = ci_hi - ci_low,
+      contains = (ci_low <= mu) & (ci_hi >= mu)
+    )
+  })
+}
+
+exp_sim_results <- map_dfr(sample_sizes, sim_exp_ci)
+
+exp_sim_summary <- exp_sim_results |>
+  group_by(n) |>
+  summarise(
+    avg_mean     = mean(mean_y),
+    sd_of_means  = sd(mean_y),
+    avg_se       = mean(se_y),
+    avg_ci_width = mean(ci_width),
+    coverage     = mean(contains),
+    .groups      = "drop"
+  )
+
+exp_sim_summary
+
+#Coverage is 0.886 at n=100 which seems way too low for for 95% CI
+#WE check the fromula against a t-test
+
+test_y <- rexp(30, rate = rate_param)
+c(mean(test_y) - qt(0.95, 29) * sd(test_y) / sqrt(30),
+  mean(test_y) + qt(0.95, 29) * sd(test_y) / sqrt(30))
+ci_ref <- t.test(test_y)$conf.int
+ci_ref
+
+#the intervals do not match
+t_used <- (ci_ref[2] - mean(test_y)) / (sd(test_y) / sqrt(30))
+pt(t_used, df = 29)
+
+#We should use qt= 0.975 and not 0.95
+sim_exp_ci <- function(n, reps = n_reps, rate = rate_param, mu = true_mean) {
+  t_crit <- qt(0.975, df = n - 1)
+  
+  map_dfr(seq_len(reps), function(r) {
+    y      <- rexp(n, rate = rate)
+    m      <- mean(y)
+    se     <- sd(y) / sqrt(n)
+    ci_low <- m - t_crit * se
+    ci_hi  <- m + t_crit * se
+    
+    tibble(
+      n        = n,
+      rep      = r,
+      mean_y   = m,
+      se_y     = se,
+      ci_low   = ci_low,
+      ci_high  = ci_hi,
+      ci_width = ci_hi - ci_low,
+      contains = (ci_low <= mu) & (ci_hi >= mu)
+    )
+  })
+}
+
+exp_sim_results <- map_dfr(sample_sizes, sim_exp_ci) |>
+  mutate(n_label = factor(paste0("n = ", n), levels = paste0("n = ", sample_sizes)))
+
+exp_sim_summary <- exp_sim_results |>
+  group_by(n) |>
+  summarise(
+    avg_mean     = mean(mean_y),
+    sd_of_means  = sd(mean_y),
+    avg_se       = mean(se_y),
+    avg_ci_width = mean(ci_width),
+    coverage     = mean(contains),
+    .groups      = "drop"
+  )
+
+exp_sim_summary
+
+#now the coverage seems closer to the desired outcome
+
+# Figure: distributions of the 2,000 sample means across sample sizes
+fig_exp_means <- ggplot(exp_sim_results, aes(x = mean_y)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 40, fill = "steelblue", colour = "white", alpha = 0.8) +
+  geom_vline(xintercept = true_mean, linetype = "dashed", colour = "red") +
+  facet_wrap(~ n_label, scales = "free_y") +
+  labs(
+    title = "Sampling Distribution of the Sample Mean (Exp, mean = 4)",
+    x     = "Sample mean",
+    y     = "Density"
+  ) +
+  theme_minimal()
+
+fig_exp_means
