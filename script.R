@@ -68,6 +68,8 @@ dim(cor_matrix)            # 500 x 500
 pair_cors <- cor_matrix[upper.tri(cor_matrix)]
 length(pair_cors)          # 124750 pairs
 
+# install once in the console: install.packages("Hmisc")
+
 #Check if each correlation is zero, for all pairs at once
 cor_test_result <- Hmisc::rcorr(as.matrix(returns_wide))
 p_matrix <- cor_test_result$P                  # 500 x 500 table of p-values
@@ -343,3 +345,135 @@ fig_exp_means <- ggplot(exp_sim_results, aes(x = mean_y)) +
 
 fig_exp_means
 
+
+#Part 3
+
+# Install once if the package is not already installed:
+# install.packages("wooldridge")
+data("wage1", package = "wooldridge")
+help("wage1", package = "wooldridge")
+
+#Complete-case dataset, the 4 variables, NA removed
+wage_data <- wage1 |>
+  select(wage, female, educ, exper) |>
+  drop_na() |>
+  mutate(sex = if_else(female == 1, "Women", "Men"))
+
+nrow(wage_data) 
+
+#1) Descriptive statistics, group by sex and compare
+wage_data |>
+  group_by(sex) |>
+  summarise(n      = n(),
+            mean   = mean(wage),
+            median = median(wage),
+            sd     = sd(wage),
+            min    = min(wage),
+            max    = max(wage))
+
+#Figure, wage distribution for men and women
+fig_wage_sex <- ggplot(wage_data, aes(x = sex, y = wage)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.15, alpha =0.3, colour = "steelblue") +
+  labs(title = "Hourly wages of women and men",
+       x = NULL, y = "Hourly wage (USD)") +
+  theme_minimal()
+
+fig_wage_sex
+
+#2) Difference in mean wages, Welch t-test with 95% confidence interval
+wage_test <- t.test(wage_data$wage[wage_data$female == 1],   #women
+                    wage_data$wage[wage_data$female == 0])   #men
+wage_test
+
+wage_test$estimate[1] - wage_test$estimate[2]   #difference women minus men
+wage_test$conf.int                              #95% confidence interval
+wage_test$p.value
+
+
+#Part 4
+
+#function that simulates one sample of n people
+simulate_wages <- function(n) {
+  tibble(A   = rnorm(n, mean = 0, sd = 1),   
+         eta = rnorm(n, mean = 0, sd = 2),
+         eps = rnorm(n, mean = 0, sd = 5)) |>
+    mutate(S = 12 + 2 * A + eta,              # years of education
+           W = 10 + 1.5 * S + 3 * A + eps)    # wage
+}
+
+#1) One sample of 200 people, relationship between education and ability
+ovb_sample <- simulate_wages(200)
+
+cor(ovb_sample$S, ovb_sample$A)
+
+fig_educ_ability <- ggplot(ovb_sample, aes(x = A, y = S)) +
+  geom_point(alpha = 0.7, colour = "steelblue") +
+  labs(title = "Education and ability in one simulated sample",
+       x = "Ability index (A)", y = "Years of education (S)") +
+  theme_minimal()
+fig_educ_ability
+
+#2) Regression of wage on education, and on education and ability
+fit_edu <- lm(W ~ S, data = ovb_sample)           #education only
+fit_edu_abi  <- lm(W ~ S + A, data = ovb_sample)  #education and ability
+summary(fit_edu)
+summary(fit_edu_abi)
+
+#3) Repeat 500 times, keep the education coefficient from both models
+ovb_sim <- map_dfr(1:500, function(r) {
+  d <- simulate_wages(200)
+  tibble(rep   = r,
+         short = coef(lm(W ~ S, data = d))["S"],
+         long  = coef(lm(W ~ S + A, data = d))["S"])
+})
+
+ovb_sim |> summarise(mean_short = mean(short), sd_short = sd(short),
+                     mean_long  = mean(long),  sd_long  = sd(long))
+
+#Figure, distributions of both education coefficients, true value 1.5
+ovb_plot_data <- ovb_sim |>
+  pivot_longer(c(short, long), names_to = "model", values_to = "educ_coef") |>
+  mutate(model = if_else(model == "short", "Education only", "Education and ability"))
+
+fig_ovb <- ggplot(ovb_plot_data, aes(x = educ_coef, fill = model)) +
+  geom_histogram(bins = 40, alpha = 0.6, position = "identity") +
+  geom_vline(xintercept = 1.5, linetype = "dashed") +
+  labs(title = "Estimated education coefficient in 500 simulations",
+       subtitle = "Dashed line is the true coefficient 1.5",
+       x = "Estimated education coefficient", y = "Count", fill = NULL) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+fig_ovb
+
+#Part 5
+
+#install.packages(c("lmtest", "sandwich"))
+
+#1) Wage on the female indicator only
+fit_female <- lm(wage ~ female, data = wage_data)
+summary(fit_female)
+
+#Compare with the difference in means from Part 3
+coef(fit_female)["female"]
+wage_test$estimate[1] - wage_test$estimate[2]
+
+#2) Add years of education and potential experience
+fit_full <- lm(wage ~ female + educ + exper, data = wage_data)
+summary(fit_full)
+
+#3) Wage difference in both models
+coef(fit_female)["female"]
+coef(fit_full)["female"]
+
+#4) Residual-versus-fitted plot of the second model
+resid_data <- tibble(fitted = fitted(fit_full),
+                     residuals = resid(fit_full))
+
+fig_resid <- ggplot(resid_data, aes(x = fitted, y = residuals)) +
+  geom_point(alpha = 0.4, colour = "steelblue") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Residuals versus fitted values",
+       x = "Fitted wage (USD/hour)", y = "Residual") +
+  theme_minimal()
+fig_resid
