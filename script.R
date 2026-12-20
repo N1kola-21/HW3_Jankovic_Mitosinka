@@ -476,4 +476,19 @@ fig_resid <- ggplot(resid_data, aes(x = fitted, y = residuals)) +
   labs(title = "Residuals versus fitted values",
        x = "Fitted wage (USD/hour)", y = "Residual") +
   theme_minimal()
+
 fig_resid
+
+#Breusch-Pagan test for heteroscedasticity
+lmtest::bptest(fit_full)
+
+#5) Heteroscedasticity-robust standard vs conventional errors
+vcov_robust <- sandwich::vcovHC(fit_full, type = "HC3")
+
+se_compare <- tibble(term      = names(coef(fit_full)),
+                     estimate  = coef(fit_full),
+                     se_usual  = sqrt(diag(vcov(fit_full))),
+                     se_robust = sqrt(diag(vcov_robust)))
+se_compare
+
+lmtest::coeftest(fit_full, vcov. = vcov_robust)
