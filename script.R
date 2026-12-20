@@ -44,6 +44,12 @@ returns_long |>
 market |> summarise(mean_C = mean(C), sd_C = sd(C), var_C = var(C))
 returns_long |> summarise(mean_e = mean(e), sd_e = sd(e))
 
+#calculate standard error of C and how many standard errors is our sample mean
+se_C <- 4 / sqrt(n_months)
+se_C
+mean(market$C) / se_C
+
+
 
 #1.2
 #Wide format-one row per month, collumns per stocks
@@ -336,3 +342,4 @@ fig_exp_means <- ggplot(exp_sim_results, aes(x = mean_y)) +
   theme_minimal()
 
 fig_exp_means
+
